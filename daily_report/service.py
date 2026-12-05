@@ -37,6 +37,9 @@ import schedule
 from . import preview, report
 
 DEFAULT_PORT = 8080
+# POST bodies are a tiny JSON object ({"sections": [...]}); refuse anything bigger so a
+# stray client can't make the handler buffer an arbitrary amount of memory.
+MAX_BODY_BYTES = 64 * 1024
 
 
 def _bool(env: str, default: bool = False) -> bool:
@@ -135,15 +138,23 @@ class _Handler(BaseHTTPRequestHandler):
             f"Path=/; Max-Age=86400"
         )
 
-    def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", 0) or 0)
+    def _read_json(self) -> dict | None:
+        """Parse the JSON body. Returns None when the body is too large or
+        Content-Length is malformed (the caller answers 413 / 400)."""
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            return None
+        if length < 0 or length > MAX_BODY_BYTES:
+            return None
         if not length:
             return {}
         raw = self.rfile.read(length)
         try:
-            return json.loads(raw)
+            body = json.loads(raw)
         except json.JSONDecodeError:
             return {}
+        return body if isinstance(body, dict) else {}
 
     def end_headers(self) -> None:
         # Baseline hardening on every response, including the raw 404/500 paths.
@@ -205,6 +216,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         body = self._read_json()
+        if body is None:
+            self._send_json(413, {"error": f"body must be JSON under {MAX_BODY_BYTES} bytes"})
+            return
         sections = body.get("sections") or None
         if sections is not None and not isinstance(sections, list):
             self._send_json(400, {"error": "`sections` must be an array"})
