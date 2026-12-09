@@ -9,6 +9,8 @@ Designed to run as a single container on the homelab. Two responsibilities:
      GET  /health           -> 200 {"status":"ok"}
      GET  /                 -> HTML preview (same renderer as the
                               `preview` command)
+     GET  /version.json     -> {"build": "<id>"}; open preview tabs
+                              reload when it changes
      POST /trigger          -> run a real print to the thermal printer
                               now. Body: {"sections": ["weather", ...]}
                               omit `sections` (or empty list) for the
@@ -31,6 +33,7 @@ import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import schedule
 
@@ -40,6 +43,95 @@ DEFAULT_PORT = 8080
 # POST bodies are a tiny JSON object ({"sections": [...]}); refuse anything bigger so a
 # stray client can't make the handler buffer an arbitrary amount of memory.
 MAX_BODY_BYTES = 64 * 1024
+
+
+def _compute_build_id() -> str:
+    """Short hash of the package source. The preview page and everything it
+    renders come from these files, so the id changes exactly when a deploy
+    ships new code. Computed once at start-up."""
+    pkg = Path(__file__).resolve().parent
+    h = hashlib.sha256()
+    for p in sorted(pkg.rglob("*.py")):
+        h.update(p.relative_to(pkg).as_posix().encode() + b"\0")
+        h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
+BUILD_ID = _compute_build_id()
+
+# Reloads an open preview tab once a new build is deployed: compares the page's
+# <meta name="build-id"> with /version.json when the tab becomes visible,
+# regains focus, and every 5 minutes while visible (at most once per 30 s).
+_VERSION_CHECK_JS = """\
+(function () {
+  var meta = document.querySelector('meta[name="build-id"]');
+  var current = meta && meta.content;
+  if (!current || !window.fetch) return;
+
+  var MIN_GAP_MS = 30 * 1000;
+  var POLL_MS = 5 * 60 * 1000;
+  var GUARD_KEY = "build-id-reload";
+  var lastCheck = 0;
+  var pending = null;  // newer build seen while the user was typing; loaded
+                       // when the tab next becomes visible
+
+  function typing() {
+    var el = document.activeElement;
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    var tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
+
+  function reloadTo(next) {
+    // Loop guard: one reload per target build per 5 minutes, so a stale pod
+    // still serving the old page can't make the tab reload forever.
+    try {
+      var prev = JSON.parse(sessionStorage.getItem(GUARD_KEY) || "null");
+      if (prev && prev.id === next && Date.now() - prev.at < POLL_MS) return;
+      sessionStorage.setItem(GUARD_KEY, JSON.stringify({ id: next, at: Date.now() }));
+    } catch (e) { /* storage blocked: reload anyway, the throttle still applies */ }
+    location.reload();
+  }
+
+  function apply(next) {
+    if (typing()) { pending = next; return; }
+    pending = null;
+    reloadTo(next);
+  }
+
+  function check(returning) {
+    if (document.visibilityState !== "visible") return;
+    if (pending) return returning ? reloadTo(pending) : apply(pending);
+    var now = Date.now();
+    if (now - lastCheck < MIN_GAP_MS) return;
+    lastCheck = now;
+    fetch("/version.json", { cache: "no-store", credentials: "same-origin", redirect: "manual" })
+      .then(function (r) {
+        // Ignore errors, auth challenges and redirects (opaque or followed).
+        if (r.status !== 200 || r.redirected || r.type === "opaqueredirect") return null;
+        return r.json();
+      })
+      .then(function (data) {
+        var next = data && data.build;
+        if (typeof next === "string" && next && next !== current) apply(next);
+      })
+      .catch(function () {});
+  }
+
+  document.addEventListener("visibilitychange", function () { check(true); });
+  window.addEventListener("focus", function () { check(); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) check(); });
+  setInterval(function () { check(); }, POLL_MS);
+})();
+"""
+
+
+def _stamp_html(page: str) -> str:
+    """Put the build id and the version-check script into a page's <head>."""
+    stamp = (f'<meta name="build-id" content="{BUILD_ID}">\n'
+             f"<script>\n{_VERSION_CHECK_JS}</script>\n</head>")
+    return page.replace("</head>", stamp, 1)
 
 
 def _bool(env: str, default: bool = False) -> bool:
@@ -162,11 +254,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
 
-    def _send_json(self, code: int, body: dict) -> None:
+    def _send_json(self, code: int, body: dict, *, cache_control: str | None = None) -> None:
         data = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        if cache_control:
+            self.send_header("Cache-Control", cache_control)
         self.end_headers()
         self.wfile.write(data)
 
@@ -175,6 +269,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        # Revalidate every load so a deploy is picked up on the next visit.
+        self.send_header("Cache-Control", "no-cache")
         if set_session:
             cookie = self._session_cookie_header()
             if cookie:
@@ -188,10 +284,13 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._send_json(200, {"status": "ok"})
             return
+        if self.path == "/version.json":
+            self._send_json(200, {"build": BUILD_ID}, cache_control="no-store")
+            return
         # Fast-load shell. Sets the session cookie so the in-browser Print
         # button can call /trigger same-origin without bearer auth.
         if self.path in ("/", "/preview"):
-            self._send_html(200, preview.shell_html(), set_session=True)
+            self._send_html(200, _stamp_html(preview.shell_html()), set_session=True)
             return
         # Heavy work: collect data + render. Returns JSON {html, meta}.
         if self.path == "/render":
