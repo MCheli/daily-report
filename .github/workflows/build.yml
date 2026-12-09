@@ -67,10 +67,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # There are no unit tests; publish only an image whose modules and native libraries
-      # (matplotlib, Pillow, numpy, curl_cffi) import. Nothing here talks to the printer.
+      # Publish only an image whose modules and native libraries (matplotlib, Pillow,
+      # numpy, curl_cffi) import and whose HTTP tests pass. Nothing here talks to the printer.
       - name: Smoke test the image
         run: |
+          docker run --rm -e MPLBACKEND=Agg -v "$PWD/tests:/app/tests:ro" daily-report:smoke \
+            python -m unittest discover -s tests -v
           docker run --rm -e MPLBACKEND=Agg daily-report:smoke python -c \
             "import daily_report.cli, daily_report.service, daily_report.report, daily_report.charts, daily_report.preview, matplotlib.pyplot, PIL, numpy, yfinance, curl_cffi"
           docker run --rm daily-report:smoke python -m daily_report.cli --help
