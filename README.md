@@ -22,12 +22,18 @@ prints a report on a regular cadence.
 
 ## Setup
 
+Needs [uv](https://docs.astral.sh/uv/). One command installs Python 3.12.16
+(from `.python-version`) and the locked dependencies (`uv.lock`) into `.venv`:
+
 ```bash
 cd ~/repos/daily-report
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+make setup        # = uv sync
+make check        # ruff + unit tests, same as CI
 ```
+
+Run any command below with `uv run` (e.g. `uv run python -m daily_report.cli status`)
+or after `source .venv/bin/activate`. Dependencies live in `pyproject.toml`; after
+changing one, run `uv lock` and commit `uv.lock`.
 
 ## Quick start
 

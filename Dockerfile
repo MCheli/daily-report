@@ -7,9 +7,7 @@ FROM python:3.12.16-slim-trixie
 # Override at run-time with -e TZ=America/New_York if you want to
 # avoid baking it into the image.
 ENV TZ=America/New_York \
-    PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_CACHE_DIR=1
+    PYTHONUNBUFFERED=1
 
 # `upgrade` takes Debian security fixes newer than the base tag. No curl: the healthcheck
 # uses Python, and curl_cffi bundles its own libcurl.
@@ -22,12 +20,21 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# requirements.txt is the pinned lockfile (compiled from requirements.in), so a rebuild
-# never pulls new library versions.
-COPY requirements.txt ./
-# pip itself is pin-bumped past the base image's copy (pip advisories).
-RUN pip install pip==26.3 \
- && pip install -r requirements.txt
+# uv.lock pins every library version, so a rebuild never pulls new ones. uv installs them
+# straight into the system interpreter (/usr/local, where pip used to put them) and is only
+# mounted for this step, so the image doesn't carry it. --frozen fails the build if
+# uv.lock is out of date with pyproject.toml; --no-dev keeps lint tools out. Nothing runs pip
+# in the image, so the base image's copy (and its advisories) is removed.
+ENV UV_PROJECT_ENVIRONMENT=/usr/local \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
+RUN --mount=from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af,source=/uv,target=/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    uv sync --frozen --no-dev --no-install-project \
+ && uv pip uninstall --python /usr/local/bin/python pip
 
 COPY daily_report ./daily_report
 COPY examples ./examples

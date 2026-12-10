@@ -29,33 +29,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # uv installs the exact Python from .python-version (same as the Dockerfile's base image)
+      # and the locked dependencies from uv.lock, lint tools included (dev group).
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # Same minor as the Dockerfile's base image.
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: requirements.txt
+          enable-cache: true
 
       - name: Install dependencies
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pip install ruff==0.17.6
+        run: uv sync --frozen
 
       - name: Lint (ruff)
-        run: ruff check .
+        run: uv run --frozen ruff check .
 
       - name: Compile and import smoke test
         env:
           MPLBACKEND: Agg
         run: |
-          python -m compileall -q daily_report tests
-          python -c "import daily_report.cli, daily_report.service, daily_report.report, daily_report.charts, daily_report.preview"
+          uv run --frozen python -m compileall -q daily_report tests
+          uv run --frozen python -c "import daily_report.cli, daily_report.service, daily_report.report, daily_report.charts, daily_report.preview"
 
       - name: Unit tests
         env:
           MPLBACKEND: Agg
-        run: python -m unittest discover -s tests -v
+        run: uv run --frozen python -m unittest discover -s tests -v
 
   build:
     needs: test
