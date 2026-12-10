@@ -7,7 +7,7 @@ requires-python = ">=3.12,<3.13"
 # Direct dependencies and the floors we accept. uv.lock pins every version (direct and
 # transitive) that the Docker image and CI install; change a floor here, then `uv lock`.
 dependencies = [
-    "anthropic>=2.16.0",
+    "anthropic>=2.17.0",
     # yfinance pulls curl_cffi, which statically bundles libbrotli. 0.17.0 ships
     # brotli 1.2.1 (CVE-2026-111497 fixed); keep older builds out.
     "curl-cffi>=0.17.0",
