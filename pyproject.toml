@@ -1,0 +1,34 @@
+[project]
+name = "daily-report"
+version = "0.1.0"
+description = "Print daily reports to an Epson TM-m30III thermal receipt printer."
+# Same minor as the Dockerfile's base image (exact patch in .python-version).
+requires-python = ">=3.12,<3.13"
+# Direct dependencies and the floors we accept. uv.lock pins every version (direct and
+# transitive) that the Docker image and CI install; change a floor here, then `uv lock`.
+dependencies = [
+    "anthropic>=2.16.0",
+    # yfinance pulls curl_cffi, which statically bundles libbrotli. 0.17.0 ships
+    # brotli 1.2.1 (CVE-2026-111497 fixed); keep older builds out.
+    "curl-cffi>=0.17.0",
+    "icalendar>=7.3.2",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "python-dotenv>=1.2.4",
+    "python-escpos>=3.1",
+    "qrcode>=8.2",
+    "recurring-ical-events>=3.8.2",
+    "schedule>=1.2.2",
+    "yfinance>=1.8.0",
+]
+
+[dependency-groups]
+# Lint for CI and local checks. Never installed in the image (`uv sync --no-dev`).
+dev = [
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+# An application run from its source tree (`python -m daily_report.cli`), not a package to build.
+package = false

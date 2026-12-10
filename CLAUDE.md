@@ -104,11 +104,17 @@ Conventions:
 
 ## Quick verification commands
 
+Tooling is uv: `make setup` (= `uv sync`) once, `make check` for ruff + unit
+tests (what CI's `test` job runs). Dependencies are in `pyproject.toml` with
+every version pinned in `uv.lock`; change them with `uv add` / `uv lock`,
+never a requirements file. The image installs them with `uv sync --frozen
+--no-dev` into the system interpreter.
+
 ```bash
 # Check the printer is online
-python -m daily_report.cli status
+uv run python -m daily_report.cli status
 
 # Print everything (full sampler)
-python -m daily_report.cli charts
-python -m daily_report.cli styles
+uv run python -m daily_report.cli charts
+uv run python -m daily_report.cli styles
 ```

@@ -23,8 +23,8 @@ updates:
       actions:
         patterns: ["*"]
 
-  # requirements.txt is the pinned lockfile compiled from requirements.in; app libraries move only here.
-  - package-ecosystem: pip
+  # uv.lock pins every library (pyproject.toml holds the floors); app libraries move only here.
+  - package-ecosystem: uv
     directories:
       - "/"
     schedule:
