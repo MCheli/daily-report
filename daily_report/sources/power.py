@@ -24,7 +24,6 @@ import json
 import os
 import urllib.parse
 import urllib.request
-from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 DEFAULT_HA_URL = "https://home.markcheli.com"

@@ -16,7 +16,7 @@ CONTENT_WIDTH=28, IMAGE_WIDTH_PX=512). Override per call if needed.
 from __future__ import annotations
 
 import io
-from typing import Iterable, Optional, Sequence
+from typing import Optional, Sequence
 
 from PIL import Image, ImageDraw
 

@@ -35,7 +35,6 @@ from __future__ import annotations
 import os
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
-from typing import Optional
 
 _USER_AGENT = "daily-report/1.0 (+https://github.com/MCheli/daily-report)"
 
