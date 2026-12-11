@@ -18,9 +18,12 @@ Designed to run as a single container on the homelab. Two responsibilities:
      POST /preview          -> render a preview only (no print)
                               same body shape as /trigger.
 
-Auth: if `DAILY_REPORT_API_TOKEN` is set, all POST endpoints require
-`Authorization: Bearer <token>`. GET endpoints are always open since
-they're behind the homelab's LAN-only nginx anyway.
+Auth: every POST endpoint requires `Authorization: Bearer <token>` matching
+`DAILY_REPORT_API_TOKEN`; with no token configured they answer 503. No
+cookie or session is ever accepted (the preview page is open to anyone who
+can load it, so it must not hand out credentials). GET endpoints are open
+and change nothing; they sit behind the homelab's LAN-only nginx. The
+scheduler calls the print function in-process and needs no token.
 """
 from __future__ import annotations
 
@@ -195,40 +198,18 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ----- helpers -----
 
-    def _session_value(self) -> str:
-        # Derived from the token so the raw bearer token is never handed
-        # out in a Set-Cookie to whoever loads the preview page.
-        return hmac.new(
-            self.api_token.encode(), b"dr_session", hashlib.sha256
-        ).hexdigest()
-
     def _check_auth(self) -> bool:
-        if not self.api_token:
-            return True
-        # Bearer header (CLI, scripts)
-        got = self.headers.get("Authorization", "")
-        if hmac.compare_digest(got.encode(), f"Bearer {self.api_token}".encode()):
-            return True
-        # Session cookie set by GET / so the in-browser Print button on
-        # the preview page can trigger without exposing the token to JS.
-        for chunk in self.headers.get("Cookie", "").split(";"):
-            if "=" not in chunk:
-                continue
-            k, v = chunk.split("=", 1)
-            if k.strip() == "dr_session" and hmac.compare_digest(
-                v.strip().encode(), self._session_value().encode()
-            ):
-                return True
-        return False
+        """True only for a request carrying `Authorization: Bearer <token>`.
 
-    def _session_cookie_header(self) -> str | None:
-        """Return a Set-Cookie value if we should issue a session cookie."""
+        Fails closed: with no DAILY_REPORT_API_TOKEN configured, nothing is
+        authorised. Cookies are never accepted: the preview page is open to
+        anyone who can GET it, so anything it could hand out would let any
+        visitor print. The page's Print button asks for the token instead.
+        """
         if not self.api_token:
-            return None
-        return (
-            f"dr_session={self._session_value()}; HttpOnly; SameSite=Strict; "
-            f"Path=/; Max-Age=86400"
-        )
+            return False
+        got = self.headers.get("Authorization", "")
+        return hmac.compare_digest(got.encode(), f"Bearer {self.api_token}".encode())
 
     def _read_json(self) -> dict | None:
         """Parse the JSON body. Returns None when the body is too large or
@@ -264,17 +245,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_html(self, code: int, body: str, *, set_session: bool = False) -> None:
+    def _send_html(self, code: int, body: str) -> None:
         data = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         # Revalidate every load so a deploy is picked up on the next visit.
         self.send_header("Cache-Control", "no-cache")
-        if set_session:
-            cookie = self._session_cookie_header()
-            if cookie:
-                self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(data)
 
@@ -287,10 +264,10 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/version.json":
             self._send_json(200, {"build": BUILD_ID}, cache_control="no-store")
             return
-        # Fast-load shell. Sets the session cookie so the in-browser Print
-        # button can call /trigger same-origin without bearer auth.
+        # Fast-load shell. Issues no cookie: its Print button sends the
+        # bearer token the user types in.
         if self.path in ("/", "/preview"):
-            self._send_html(200, _stamp_html(preview.shell_html()), set_session=True)
+            self._send_html(200, _stamp_html(preview.shell_html()))
             return
         # Heavy work: collect data + render. Returns JSON {html, meta}.
         if self.path == "/render":
@@ -310,6 +287,10 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": f"unknown path: {self.path}"})
 
     def do_POST(self):
+        if not self.api_token:
+            self._send_json(503, {"error": "DAILY_REPORT_API_TOKEN is not set; "
+                                           "POST endpoints are disabled"})
+            return
         if not self._check_auth():
             self._send_json(401, {"error": "missing or invalid bearer token"})
             return
