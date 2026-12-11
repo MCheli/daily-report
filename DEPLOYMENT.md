@@ -226,8 +226,12 @@ curl -X POST -H "Authorization: Bearer $DAILY_REPORT_API_TOKEN" \
 curl http://daily-report:8080/preview > /tmp/preview.html
 ```
 
-GET endpoints (`/`, `/preview`, `/health`) don't require auth so the LAN
-nginx can serve them. POST endpoints require the bearer token.
+GET endpoints (`/`, `/preview`, `/render`, `/health`, `/version.json`) don't
+require auth so the LAN nginx can serve them; none of them changes anything.
+Every POST endpoint requires the bearer token, and nothing else: no cookie or
+session is accepted, and if `DAILY_REPORT_API_TOKEN` is unset they answer 503.
+The preview page's **Print** button asks for the token the first time (kept
+for that browser tab only). Scheduled prints run in-process and need no token.
 
 ## Optional nginx route
 

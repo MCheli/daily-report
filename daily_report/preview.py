@@ -372,6 +372,10 @@ _SHELL_PAGE = """<!DOCTYPE html>
   .topbar button.print { background: #2d6a3a; border-color: #3d8a4a; }
   .topbar button.print:hover { background: #3a8048; }
   .topbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .topbar input {
+    font: inherit; padding: 7px 10px; border: 1px solid #555;
+    background: #333; color: #eee; border-radius: 4px; margin: 0 4px;
+  }
   .topbar .meta { color: #888; margin-left: 12px; font-size: 13px; }
   .topbar .status {
     display: inline-block; margin-left: 12px; font-size: 13px;
@@ -428,6 +432,8 @@ _SHELL_PAGE = """<!DOCTYPE html>
 <div class="topbar">
   <button id="reload" onclick="location.reload()">Reload &uarr;</button>
   <button id="print" class="print" disabled onclick="triggerPrint()">Print to thermal printer</button>
+  <input id="token" type="password" placeholder="API token" autocomplete="off"
+         style="display:none" onkeydown="if (event.key === 'Enter') triggerPrint()">
   <span id="status" class="status">generating...</span>
   <span class="meta" id="meta"></span>
 </div>
@@ -472,18 +478,48 @@ _SHELL_PAGE = """<!DOCTYPE html>
     document.getElementById('status').textContent = 'render failed';
   });
 
+  // /trigger needs `Authorization: Bearer <DAILY_REPORT_API_TOKEN>`; the page
+  // gets no cookie. The token typed in is kept for this tab only.
+  const TOKEN_KEY = 'dr-api-token';
+  function savedToken() {
+    try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+  }
+  function askForToken(msg) {
+    document.getElementById('token').style.display = 'inline-block';
+    document.getElementById('token').focus();
+    const status = document.getElementById('status');
+    status.className = 'status err';
+    status.textContent = msg;
+  }
+
   async function triggerPrint() {
     const btn = document.getElementById('print');
     const status = document.getElementById('status');
+    const field = document.getElementById('token');
+    const token = field.value.trim() || savedToken();
     btn.disabled = true;
     status.className = 'status';
     status.textContent = 'sending to printer...';
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
       const resp = await fetch('/trigger', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headers,
+        credentials: 'omit',
         body: JSON.stringify({}),
       });
+      if (resp.status === 401) {
+        try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+        field.value = '';
+        askForToken(token ? 'wrong API token' : 'enter the API token, then Print');
+        return;
+      }
+      if (token) {
+        try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+        field.value = '';
+        field.style.display = 'none';
+      }
       const data = await resp.json();
       if (data.status === 'ok') {
         status.className = 'status ok';
