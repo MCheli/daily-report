@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
-# Exact patch + Debian release, matching production, so Dependabot can move it and a retag
-# can't silently switch distro.
-FROM python:3.12.16-slim-trixie
+# Exact patch + Debian release, pinned by digest (the tag's multi-arch index), so every build
+# starts from the same bytes. Dependabot moves tag and digest together; Debian fixes newer
+# than this digest come from the `apt-get upgrade` below.
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # Timezone for the schedule library to fire at the right local time.
 # Override at run-time with -e TZ=America/New_York if you want to
