@@ -274,8 +274,11 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 payload = preview.generate_preview_data(**_generate_kwargs())
                 self._send_json(200, payload)
-            except Exception:
-                err = traceback.format_exc()
+            except Exception as e:
+                # This route needs no token, so the traceback goes to the pod
+                # log only; the page shows just the exception type.
+                traceback.print_exc()
+                err = f"render failed ({type(e).__name__}); see the service log"
                 self.send_response(500)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()

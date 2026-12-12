@@ -147,6 +147,18 @@ class TriggerAuthTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.run_preview.assert_called_once()
 
+    def test_render_error_keeps_details_in_the_log(self) -> None:
+        with mock.patch.object(service.preview, "generate_preview_data",
+                               side_effect=RuntimeError("detail-for-the-log")), \
+             mock.patch.object(service.traceback, "print_exc") as logged:
+            code, _, body = self.server.request("GET", "/render")
+        self.assertEqual(code, 500)
+        text = body.decode()
+        self.assertIn("RuntimeError", text)
+        self.assertNotIn("detail-for-the-log", text)
+        self.assertNotIn("Traceback", text)
+        logged.assert_called_once()
+
     def test_print_button_sends_bearer_token(self) -> None:
         _, _, body = self.server.request("GET", "/")
         page = body.decode()
