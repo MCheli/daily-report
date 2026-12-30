@@ -8,9 +8,11 @@ requires-python = ">=3.12,<3.13"
 # transitive) that the Docker image and CI install; change a floor here, then `uv lock`.
 dependencies = [
     "anthropic>=2.25.0",
-    # yfinance pulls curl_cffi, which statically bundles libbrotli. 0.17.0 ships
-    # brotli 1.2.1 (CVE-2026-111497 fixed); keep older builds out.
-    "curl-cffi>=0.17.1",
+    # yfinance pulls curl_cffi, which statically bundles libbrotli and curl-impersonate.
+    # 0.17.0 ships brotli 1.2.1 (CVE-2026-111497 fixed); 0.18.0 bundles curl-impersonate
+    # 2.5.0, whose allow_redirects="safe" guard blocks 0.0.0.0 and ::ffff: targets
+    # (CVE-2026-144579, GHSA-937m-8j27-vx7r). Keep older builds out.
+    "curl-cffi>=0.18.0",
     "icalendar>=7.3.3",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
